@@ -4,12 +4,12 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "labs/mini-app/**"
+      - "labs/lab3/**"
       - ".github/workflows/terraform-mini-app.yml"
   push:
     branches: [main]
     paths:
-      - "labs/mini-app/**"
+      - "labs/lab3/**"
       - ".github/workflows/terraform-mini-app.yml"
 
 permissions:
@@ -17,7 +17,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: labs/mini-app/infra
+    working-directory: labs/lab3/infra
 
 env:
   TF_IN_AUTOMATION: "true"
