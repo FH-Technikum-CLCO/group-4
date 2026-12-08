@@ -1,0 +1,105 @@
+name: Terraform Mini App
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "labs/mini-app/**"
+      - ".github/workflows/terraform-mini-app.yml"
+  push:
+    branches: [main]
+    paths:
+      - "labs/mini-app/**"
+      - ".github/workflows/terraform-mini-app.yml"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: labs/mini-app/infra
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.0
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - run: tflint --format compact --minimum-failure-severity=error
+
+  plan:
+    name: Plan
+    needs: lint
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    environment: azure
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.0
+          terraform_wrapper: false
+      - run: terraform init
+      - run: terraform plan -no-color -lock-timeout=5m
+
+  apply:
+    name: Apply
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: azure
+    concurrency:
+      group: terraform-mini-app-apply
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.0
+          terraform_wrapper: false
+      - run: terraform init
+      - run: terraform plan -no-color -lock-timeout=5m -out=tfplan
+      - run: terraform apply -no-color -lock-timeout=5m tfplan
+      - name: Summarize deployment
+        run: |
+          {
+            echo "## Mini app"
+            echo "- Resource group: $(terraform output -raw resource_group_name)"
+            echo "- Region: $(terraform output -raw location)"
+          } >> "$GITHUB_STEP_SUMMARY"
