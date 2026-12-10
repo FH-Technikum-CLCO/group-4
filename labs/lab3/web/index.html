@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ShortLink | Group 4</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,sans-serif;color:#142332;background:#edf2f6;line-height:1.55}
+    *{box-sizing:border-box}body{margin:0}main{max-width:780px;margin:0 auto;padding:56px 22px 40px}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:45px}
+    .brand{font-weight:750;font-size:23px;letter-spacing:-.7px}.tag{font-size:12px;color:#496374;background:#dce7ed;border-radius:20px;padding:5px 12px}
+    h1{font-size:clamp(35px,6vw,52px);line-height:1.08;letter-spacing:-2px;margin:0 0 12px}h2{font-size:19px;margin:0 0 16px}p{margin:0 0 22px;color:#506376}
+    .panel{background:#fff;border:1px solid #d6e0e8;border-radius:18px;padding:25px;margin:24px 0;box-shadow:0 10px 24px #24364b08}
+    label{display:block;font-weight:650;font-size:14px;margin-bottom:8px}input{width:100%;border:1px solid #b8c8d6;padding:13px;border-radius:9px;font:inherit;color:inherit;min-width:0}input:focus{outline:2px solid #157b85;outline-offset:2px}
+    .input-row,.actions{display:flex;gap:10px;align-items:center}button,.action{font:inherit;font-weight:650;padding:13px 17px;border-radius:9px;border:0;background:#12616a;color:white;cursor:pointer;text-decoration:none;white-space:nowrap}button:hover,.action:hover{background:#094951}button:disabled{opacity:.55;cursor:wait}.secondary{background:#e8f0f3;color:#174652}.secondary:hover{background:#d6e4eb}.actions{flex-wrap:wrap;margin-top:16px}
+    #result{border-top:1px solid #dce5eb;margin-top:22px;padding-top:20px}#result a{overflow-wrap:anywhere}#short-url{display:block;color:#12616a;font-weight:650;margin-bottom:12px}.count{font-size:32px;font-weight:750;line-height:1.1;margin-top:18px}.small{font-size:13px;color:#506376}.error{color:#a12727;margin-top:12px;margin-bottom:0}#notice{min-height:1.5em;margin:10px 0 0}footer{font-size:13px;color:#506376} [hidden]{display:none!important}
+    @media(max-width:560px){main{padding-top:28px}header{margin-bottom:30px}.input-row{align-items:stretch;flex-direction:column}.panel{padding:18px}}
+  </style>
+</head>
+<body>
+<main>
+  <header><span class="brand">↗ ShortLink</span><span class="tag">Cloud Computing · Lab 3</span></header>
+  <h1>One link. Less to share.</h1>
+  <p>Turn long URLs into shareable links and track how often they are opened.</p>
+  <section class="panel" aria-labelledby="create-title">
+    <h2 id="create-title">Create a short link</h2>
+    <form id="create-form">
+      <label for="url">Destination URL</label>
+      <div class="input-row"><input id="url" type="url" placeholder="https://www.technikum-wien.at/" maxlength="2048" required><button id="create-button" type="submit">Shorten URL</button></div>
+    </form>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div id="result" hidden>
+      <span class="small">Your short link</span>
+      <a id="short-url" target="_blank" rel="noopener noreferrer"></a>
+      <span class="small" id="destination"></span>
+      <div class="count" id="visits" aria-live="polite">0</div><span class="small">Link opens</span>
+      <div class="actions"><button id="copy" type="button">Copy link</button><button id="refresh" type="button" class="secondary">Refresh count</button></div>
+      <p class="small" id="notice" role="status"></p>
+    </div>
+  </section>
+  <section class="panel" aria-labelledby="lookup-title">
+    <h2 id="lookup-title">Check an existing link</h2>
+    <form id="lookup-form"><label for="lookup">Short link or 8-character code</label><div class="input-row"><input id="lookup" placeholder="e.g. aB12cd34" required><button class="secondary" type="submit">Find link</button></div></form>
+    <p id="lookup-error" class="error" role="alert" hidden></p>
+  </section>
+  <footer>Group 4 · FH Technikum Wien<br>Azure Static Website · Azure Functions · Table Storage<br>Course demo: only submit public, non-sensitive URLs.</footer>
+</main>
+<script>
+'use strict';
+const API = '__SHORTLINK_API_BASE__';
+const $ = id => document.getElementById(id);
+let current = null;
+function error(id, message) { $(id).textContent = message; $(id).hidden = !message; }
+async function request(path, options = {}) {
+  const res = await fetch(API + path, { ...options, cache: 'no-store' });
+  let body;
+  try { body = await res.json(); } catch { throw new Error('The service is temporarily unavailable.'); }
+  if (!res.ok) throw new Error(body.error || 'Request failed.');
+  return body;
+}
+function show(link) {
+  current = link.code;
+  const short = API + '/r/' + encodeURIComponent(link.code);
+  $('short-url').href = short; $('short-url').textContent = short;
+  $('destination').textContent = 'Destination: ' + link.url;
+  $('visits').textContent = String(link.visits);
+  $('lookup').value = link.code;
+  $('notice').textContent = '';
+  $('result').hidden = false;
+}
+$('create-form').addEventListener('submit', async e => {
+  e.preventDefault(); error('error', ''); error('lookup-error', '');
+  $('create-button').disabled = true;
+  try { show(await request('/links', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({url:$('url').value}) })); }
+  catch (e) { error('error', e.message); }
+  finally { $('create-button').disabled = false; }
+});
+$('lookup-form').addEventListener('submit', async e => {
+  e.preventDefault(); error('lookup-error', '');
+  let code = $('lookup').value.trim();
+  if (code.startsWith(API + '/r/')) code = code.slice((API + '/r/').length);
+  if (!/^[A-Za-z0-9]{8}$/.test(code)) { error('lookup-error','Enter a valid short link or code.'); return; }
+  try { show(await request('/links/' + encodeURIComponent(code))); $('result').scrollIntoView({behavior:'smooth',block:'nearest'}); }
+  catch (e) { error('lookup-error',e.message); }
+});
+$('refresh').addEventListener('click', async () => {
+  const code = current;
+  $('refresh').disabled = true;
+  try { const link = await request('/links/' + encodeURIComponent(code)); if (current === code) { show(link); $('notice').textContent = 'Count updated.'; } }
+  catch (e) { $('notice').textContent = e.message; }
+  finally { $('refresh').disabled = false; }
+});
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('short-url').href); $('notice').textContent = 'Link copied.'; }
+  catch { $('notice').textContent = 'Select the link and copy it manually.'; }
+});
+</script>
+</body>
+</html>
