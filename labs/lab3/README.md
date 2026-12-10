@@ -9,7 +9,10 @@ ShortLink is a cloud-based URL shortener hosted on Microsoft Azure. Users enter 
 ## Features
 
 - Generate unique short links from HTTP or HTTPS URLs.
-- Copy and share generated links.
+- Copy and share generated links, including locally generated QR codes.
+- Download a high-resolution QR code as a PNG file.
+- Switch between light and dark themes with a saved preference.
+- Use the responsive interface on phones, tablets and desktop computers.
 - Redirect visitors to the original website using HTTP 302.
 - Track the number of link visits.
 - Retrieve existing links and their statistics.
@@ -24,6 +27,12 @@ ShortLink is a cloud-based URL shortener hosted on Microsoft Azure. Users enter 
 5. The user retrieves the updated statistics through the web interface.
 
 The app uses an Azure-generated hostname. A custom domain is not required, so a generated link might be longer than an already short input URL.
+
+## QR codes and privacy
+
+The browser generates a QR code from the same short URL shown in the result card, including the Azure Functions hostname and /api/r/ route. Scanning the code follows the existing redirect and increments the same visit counter. Creating or downloading a QR code does not increment visits. Camera previews or automated requests to the redirect URL may count as visits.
+
+QRCode.js (MIT license, source: https://github.com/davidshimjs/qrcodejs) is bundled inside index.html with its license and source blob identifier. The browser renders the matrix to a black-and-white canvas with a four-module quiet zone and exports PNG locally. No external QR service, CDN, additional Azure resources or backend packages are required. The single HTML file preserves the existing Terraform upload and API URL substitution.
 
 ## Azure Architecture
 
@@ -83,6 +92,24 @@ python -m unittest discover -s labs/lab3/tests -v
 ```
 
 The deployment workflow also checks the live website, API, redirect and visit counter. A successful local test does not replace a successful Azure deployment.
+
+### Browser and QR tests
+
+Install optional test-only dependencies in a local virtual environment:
+
+```bash
+python -m pip install playwright opencv-python numpy
+python -m playwright install chromium
+python -m unittest discover -s labs/lab3/tests -v
+```
+
+The browser tests use a mocked HTTP API, independently decode the downloaded PNG with OpenCV, check its filename and payload, follow the decoded URL, check the counter, verify theme persistence and check for horizontal overflow at 320, 390, 768 and 1440 pixels. The backend regression tests separately exercise the real domain logic using an in-memory store. Without optional dependencies the browser tests explicitly skip. The existing CI workflow is unchanged and does not install these optional dependencies. A real smartphone scan and deployed Azure smoke test are separate checks.
+
+## AI-assisted development
+
+ChatGPT was connected using the GitHub plugin in ChatGPT settings. The group authorized repository access through GitHub. ChatGPT read the main branch, reviewed the existing source and deployment workflow, and proposed a plan for Issue #4. After the group approved the revised design and implementation, ChatGPT created the feature branch ai/shortlink-qr from main and committed the frontend, tests and documentation through the GitHub connection. The group retains responsibility for reviewing the changes, approving pull request creation and merging. No credentials were shared in the conversation or added to source code.
+
+Test results must distinguish executed tests from skipped or pending tests. The live site is not updated until the existing main-branch deployment runs.
 
 ## Team Collaboration
 
