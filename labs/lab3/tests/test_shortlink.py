@@ -43,6 +43,16 @@ class ShortLinkTests(unittest.TestCase):
             self.assertEqual(follow_link(self.store, result['code']), self.target)
         self.assertEqual(get_link(self.store, result['code'])['visits'], 3)
 
+    def test_short_url_used_by_qr_counts_as_normal_visit(self):
+        from urllib.parse import urlsplit
+        result = create_link(self.store, self.target)
+        short_url = 'https://func.example.com/api/r/' + result['code']
+        code = urlsplit(short_url).path.rsplit('/', 1)[-1]
+        self.assertEqual(get_link(self.store, code)['visits'], 0)
+        self.assertEqual(follow_link(self.store, code), self.target)
+        self.assertEqual(get_link(self.store, code)['visits'], 1)
+        self.assertEqual(get_link(self.store, code)['visits'], 1)
+
     def test_collision_retried_without_overwriting(self):
         create_link(self.store, self.target, lambda: 'AAAAAAAA')
         codes = iter(['AAAAAAAA', 'BBBBBBBB'])
