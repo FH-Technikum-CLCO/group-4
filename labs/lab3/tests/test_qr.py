@@ -6,9 +6,12 @@ Run with: python -m pip install playwright opencv-python numpy
 The existing CI needs no additional dependencies; browser tests are skipped
 with an explicit reason when optional test tools are absent.
 """
-import json
+import os
+import shutil
 import tempfile
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 from pathlib import Path
 
 try:
@@ -20,7 +23,6 @@ except ImportError:
 
 API = 'https://func-sl-test.example.com/api'
 CODE = 'aB12cd34'
-TARGET = 'https://example.com/long/path?demo=1'
 SHORT = API + '/r/' + CODE
 HTML = Path(__file__).resolve().parents[1] / 'web' / 'index.html'
 
@@ -29,9 +31,29 @@ HTML = Path(__file__).resolve().parents[1] / 'web' / 'index.html'
 class QRBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        class DestinationHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/plain')
+                self.end_headers()
+                self.wfile.write(b'Destination')
+
+            def log_message(self, *_):
+                pass
+
+        cls.server = ThreadingHTTPServer(('127.0.0.1', 0), DestinationHandler)
+        cls.addClassCleanup(cls.server.server_close)
+        cls.thread = Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+        cls.addClassCleanup(cls.server.shutdown)
+        cls.target = f'http://127.0.0.1:{cls.server.server_port}/long/path?demo=1'
         cls.playwright = sync_playwright().start()
         try:
-            cls.browser = cls.playwright.chromium.launch()
+            executable = os.environ.get('SHORTLINK_CHROMIUM_PATH')
+            if not executable and not Path(cls.playwright.chromium.executable_path).exists():
+                executable = shutil.which('chromium') or shutil.which('chromium-browser')
+            cls.browser = cls.playwright.chromium.launch(**(
+                {'executable_path': executable} if executable else {}))
         except Exception:
             cls.playwright.stop()
             raise
@@ -57,10 +79,10 @@ class QRBrowserTests(unittest.TestCase):
                 return
             if req.url == SHORT:
                 self.visits += 1
-                route.fulfill(status=302, headers={**headers, 'location': TARGET})
+                route.fulfill(status=302, headers={**headers, 'location': self.target})
                 return
             if req.url == API + '/links' and req.method == 'POST':
-                assert req.post_data_json['url'] == TARGET
+                assert req.post_data_json['url'] == self.target
                 status = 201
             elif req.url == API + '/links/' + CODE:
                 status = 200
@@ -68,19 +90,18 @@ class QRBrowserTests(unittest.TestCase):
                 route.fulfill(status=404, headers=headers, json={'error': 'Not found'})
                 return
             route.fulfill(status=status, headers=headers,
-                          json={'code': CODE, 'url': TARGET, 'visits': self.visits})
+                          json={'code': CODE, 'url': self.target, 'visits': self.visits})
 
         self.context.route(API + '/**', api)
-        self.context.route(TARGET, lambda r: r.fulfill(body='Destination'))
         self.context.route('https://shortlink.test/', lambda r: r.fulfill(
             content_type='text/html', body=HTML.read_text(encoding='utf-8').replace(
                 '__SHORTLINK_API_BASE__', API)))
         self.page.goto('https://shortlink.test/')
 
     def create(self):
-        self.page.locator('#url').fill(TARGET)
+        self.page.locator('#url').fill(self.target)
         self.page.locator('#create-button').click()
-        self.page.locator('#qr-canvas').wait_for(state='visible')
+        self.page.locator('#qr-canvas').wait_for(state='visible', timeout=10000)
         self.assertEqual(self.page.locator('#short-url').get_attribute('href'), SHORT)
 
     def decode(self, raw):
@@ -104,8 +125,8 @@ class QRBrowserTests(unittest.TestCase):
             file.save_as(path)
             url = self.decode(path.read_bytes())
         tab = self.context.new_page()
-        tab.goto(url)
-        self.assertEqual(tab.url, TARGET)
+        tab.goto(url, wait_until='domcontentloaded')
+        self.assertEqual(tab.url, self.target)
         self.page.locator('#refresh').click()
         self.page.wait_for_function("document.getElementById('visits').textContent === '1'")
 
